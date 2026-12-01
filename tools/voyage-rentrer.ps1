@@ -1,6 +1,7 @@
 param(
   [string]$InDir = "",
-  [switch]$DryRun
+  [switch]$DryRun,
+  [switch]$NoCloud
 )
 
 $ErrorActionPreference = "Stop"
@@ -23,19 +24,58 @@ if (-not $InDir) {
   $InDir = Join-Path $root "Voyage"
 }
 
-$file = Get-ChildItem -Path $InDir -Filter "prompts-voyage-*.json" -File -ErrorAction SilentlyContinue |
-  Sort-Object LastWriteTime -Descending |
-  Select-Object -First 1
+$cloudDir = Join-Path $env:USERPROFILE "Documents\voyage-data"
+$cloudFile = Join-Path $cloudDir "prompts.json"
+$payload = $null
+$source = ""
+$file = $null
 
-if (-not $file) {
-  Write-Host "Aucun fichier prompts-voyage-*.json trouve dans $InDir." -ForegroundColor Yellow
-  exit 0
+if (-not $NoCloud) {
+  $previousEap = $ErrorActionPreference
+  $ErrorActionPreference = "Continue"
+  try {
+    if (-not (Test-Path (Join-Path $cloudDir ".git"))) {
+      $gh = Get-Command gh -ErrorAction SilentlyContinue
+      if ($gh) {
+        gh repo clone louskyfly/voyage-data $cloudDir 2>&1 | Out-Null
+      }
+    }
+    if (Test-Path (Join-Path $cloudDir ".git")) {
+      git -C $cloudDir pull --ff-only 2>&1 | Out-Null
+      if (Test-Path $cloudFile) {
+        try {
+          $candidate = Get-Content $cloudFile -Raw -Encoding UTF8 | ConvertFrom-Json
+          if (@($candidate.prompts).Count -gt 0) {
+            $payload = $candidate
+            $source = "cloud"
+          }
+        } catch {
+          Write-Warning "prompts.json du depot cloud illisible : $($_.Exception.Message)"
+        }
+      }
+    }
+  } finally {
+    $ErrorActionPreference = $previousEap
+  }
 }
 
-$payload = Get-Content $file.FullName -Raw -Encoding UTF8 | ConvertFrom-Json
+if (-not $payload) {
+  $file = Get-ChildItem -Path $InDir -Filter "prompts-voyage-*.json" -File -ErrorAction SilentlyContinue |
+    Sort-Object LastWriteTime -Descending |
+    Select-Object -First 1
+
+  if (-not $file) {
+    Write-Host "Aucun prompt en attente (ni cloud, ni fichier dans $InDir)." -ForegroundColor Yellow
+    exit 0
+  }
+
+  $payload = Get-Content $file.FullName -Raw -Encoding UTF8 | ConvertFrom-Json
+  $source = "file"
+}
+
 $prompts = @($payload.prompts)
 if ($prompts.Count -eq 0) {
-  Write-Host "Le fichier ne contient aucun prompt." -ForegroundColor Yellow
+  Write-Host "Aucun prompt a envoyer." -ForegroundColor Yellow
   exit 0
 }
 
@@ -43,6 +83,8 @@ $port = Get-OpenChamberPort
 $base = "http://127.0.0.1:$port"
 $queued = 0
 $failed = 0
+
+Write-Host "Source : $source ($($prompts.Count) prompt(s))"
 
 foreach ($prompt in $prompts) {
   $sessionId = [string]$prompt.sessionId
@@ -86,8 +128,8 @@ foreach ($prompt in $prompts) {
 
   try {
     $json = $body | ConvertTo-Json -Depth 8
-    Invoke-RestMethod -Uri "$base/api/message-queue/sessions/$sessionId/items" \
-      -Method Post -ContentType "application/json; charset=utf-8" \
+    Invoke-RestMethod -Uri "$base/api/message-queue/sessions/$sessionId/items" `
+      -Method Post -ContentType "application/json; charset=utf-8" `
       -Body ([System.Text.Encoding]::UTF8.GetBytes($json)) -TimeoutSec 30 | Out-Null
     Write-Host "En attente d'envoi : $($prompt.title)" -ForegroundColor Green
     $queued++
@@ -97,14 +139,32 @@ foreach ($prompt in $prompts) {
   }
 }
 
-if (-not $DryRun -and $queued -gt 0) {
-  $sentDir = Join-Path $InDir "sent"
-  New-Item -ItemType Directory -Force -Path $sentDir | Out-Null
-  $stamp = Get-Date -Format "yyyy-MM-dd-HHmmss"
-  $target = Join-Path $sentDir ("{0}-sent-{1}.json" -f $file.BaseName, $stamp)
-  Move-Item -LiteralPath $file.FullName -Destination $target -Force
-  Write-Host ""
-  Write-Host "Fichier archive : $target"
+if (-not $DryRun -and $queued -gt 0 -and $failed -eq 0) {
+  if ($source -eq "cloud") {
+    $previousEap = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+      $empty = '{"app":"openchamber-voyage","version":1,"prompts":[]}'
+      [System.IO.File]::WriteAllText($cloudFile, $empty, (New-Object System.Text.UTF8Encoding($false)))
+      git -C $cloudDir add prompts.json 2>&1 | Out-Null
+      git -C $cloudDir -c user.name="Voyage" -c user.email="voyage@local" commit -m "Voyage: prompts envoyes" 2>&1 | Out-Null
+      git -C $cloudDir push 2>&1 | Out-Null
+      Write-Host "Depot cloud vide (les prompts sont en file d'attente)." -ForegroundColor Green
+    } catch {
+      Write-Warning "Impossible de vider le depot cloud : $($_.Exception.Message)"
+    } finally {
+      $ErrorActionPreference = $previousEap
+    }
+  } else {
+    $sentDir = Join-Path $InDir "sent"
+    New-Item -ItemType Directory -Force -Path $sentDir | Out-Null
+    $stamp = Get-Date -Format "yyyy-MM-dd-HHmmss"
+    $target = Join-Path $sentDir ("{0}-sent-{1}.json" -f $file.BaseName, $stamp)
+    Move-Item -LiteralPath $file.FullName -Destination $target -Force
+    Write-Host "Fichier archive : $target"
+  }
+} elseif (-not $DryRun -and $failed -gt 0) {
+  Write-Host "Des prompts ont echoue : la source est conservee pour reessayer." -ForegroundColor Yellow
 }
 
 Write-Host ""

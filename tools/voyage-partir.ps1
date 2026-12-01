@@ -2,7 +2,8 @@ param(
   [int]$Limit = 12,
   [int]$MessagesPerSession = 80,
   [string]$OutDir = "",
-  [switch]$NoOpen
+  [switch]$NoOpen,
+  [switch]$NoCloud
 )
 
 $ErrorActionPreference = "Stop"
@@ -24,6 +25,42 @@ function Get-JsonUtf8([string]$uri) {
   $bytes = $response.RawContentStream.ToArray()
   $text = [System.Text.Encoding]::UTF8.GetString($bytes)
   return $text | ConvertFrom-Json
+}
+
+function Push-CloudSnapshot([string]$snapshotPath) {
+  $previousEap = $ErrorActionPreference
+  $ErrorActionPreference = "Continue"
+  try {
+    $repo = "louskyfly/voyage-data"
+    $cloudDir = Join-Path $env:USERPROFILE "Documents\voyage-data"
+    $gh = Get-Command gh -ErrorAction SilentlyContinue
+    $git = Get-Command git -ErrorAction SilentlyContinue
+    if (-not $gh -or -not $git) {
+      Write-Warning "gh/git absents : instantane laisse uniquement dans OneDrive."
+      return
+    }
+
+    if (-not (Test-Path (Join-Path $cloudDir ".git"))) {
+      gh repo clone $repo $cloudDir 2>&1 | Out-Null
+    }
+    if (-not (Test-Path (Join-Path $cloudDir ".git"))) {
+      Write-Warning "Depot cloud inaccessible : instantane laisse uniquement dans OneDrive."
+      return
+    }
+
+    git -C $cloudDir pull --ff-only 2>&1 | Out-Null
+    Copy-Item $snapshotPath (Join-Path $cloudDir "snapshot.json") -Force
+    git -C $cloudDir add snapshot.json 2>&1 | Out-Null
+    git -C $cloudDir -c user.name="Voyage" -c user.email="voyage@local" commit -m ("Snapshot " + (Get-Date).ToUniversalTime().ToString("o")) 2>&1 | Out-Null
+    git -C $cloudDir push 2>&1 | Out-Null
+    if ($LASTEXITCODE -eq 0) {
+      Write-Host "Depot cloud mis a jour." -ForegroundColor Green
+    } else {
+      Write-Warning "Push cloud impossible : instantane laisse uniquement dans OneDrive."
+    }
+  } finally {
+    $ErrorActionPreference = $previousEap
+  }
 }
 
 if (-not $OutDir) {
@@ -117,7 +154,10 @@ Write-Host "Instantane pret :" -ForegroundColor Green
 Write-Host "  $path"
 Write-Host ("  {0} discussions, {1} messages" -f $result.Count, $totalMessages)
 Write-Host ""
-Write-Host "Sur l'iPad : ouvre Voyage, touche Importer, choisis snapshot.json dans OneDrive."
-Write-Host "Laisse OneDrive synchroniser avant d'eteindre le PC."
+
+if (-not $NoCloud) { Push-CloudSnapshot $path }
+
+Write-Host "Sur l'iPad : ouvre Voyage ; l'instantane se recupere tout seul (cloud)."
+Write-Host "Sans cloud : Importer snapshot.json depuis OneDrive."
 
 if (-not $NoOpen) { Start-Process explorer.exe $OutDir }

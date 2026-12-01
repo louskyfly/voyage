@@ -152,6 +152,36 @@ svg { width: 18px; height: 18px; flex: none; }
   font-weight: 700;
 }
 
+.cloudbtn { position: relative; }
+.cloud-dot {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--fg-faint);
+  box-shadow: 0 0 0 2px var(--bg);
+}
+.cloudbtn[data-on="true"] .cloud-dot { background: #7ee0a3; }
+.cloudbtn[data-on="pending"] .cloud-dot { background: var(--accent); }
+
+.cloud-form { display: flex; flex-direction: column; gap: 11px; margin: 14px 0; }
+.cloud-form label { display: flex; flex-direction: column; gap: 5px; font-size: 0.78rem; color: var(--fg-dim); }
+.cloud-form input {
+  height: 42px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--fg);
+  outline: none;
+  font-family: var(--sans);
+}
+.cloud-form input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.cloud-form input[type="password"] { font-family: var(--mono); font-size: 0.8rem; }
+.cloud-status { font-size: 0.78rem; color: var(--fg-faint); line-height: 1.5; margin: 6px 0 0; }
+
 /* ---------- layout ---------- */
 
 .layout {
@@ -418,7 +448,7 @@ svg { width: 18px; height: 18px; flex: none; }
   margin-bottom: 16px;
 }
 .prompts-head h1 { margin: 0; font-size: 1.4rem; letter-spacing: -0.02em; }
-.prompts-actions { display: flex; gap: 8px; flex: none; }
+.prompts-actions { display: flex; gap: 8px; flex: none; flex-wrap: wrap; }
 
 .prompt-list { display: flex; flex-direction: column; gap: 10px; }
 .prompt-card {

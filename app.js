@@ -3,6 +3,8 @@
 
   const SNAPSHOT_KEY = 'voyage.snapshot.v1';
   const DRAFTS_KEY = 'voyage.drafts.v1';
+  const CLOUD_KEY = 'voyage.cloud.v1';
+  const CLOUD_REPO_DEFAULT = 'louskyfly/voyage-data';
   const MAX_SNAPSHOT_BYTES = 4.5 * 1024 * 1024;
 
   const $ = (id) => document.getElementById(id);
@@ -13,6 +15,7 @@
     promptsBtn: $('promptsBtn'),
     promptCount: $('promptCount'),
     importBtn: $('importBtn'),
+    cloudBtn: $('cloudBtn'),
     topHelpBtn: $('topHelpBtn'),
     fileInput: $('fileInput'),
     sidebar: $('sidebar'),
@@ -33,6 +36,7 @@
     promptList: $('promptList'),
     copyAllBtn: $('copyAllBtn'),
     exportBtn: $('exportBtn'),
+    publishBtn: $('publishBtn'),
     backBtn: $('backBtn'),
     mobileTitle: $('mobileTitle'),
     helpBtn: $('helpBtn'),
@@ -53,6 +57,7 @@
     saveTimer: null,
     toastTimer: null,
     pendingExport: null,
+    cloud: { repo: CLOUD_REPO_DEFAULT, token: '', lastPull: 0, lastPush: 0 },
   };
 
   /* ---------- storage ---------- */
@@ -121,6 +126,7 @@
   function load() {
     state.snapshot = readJSON(SNAPSHOT_KEY, null);
     state.drafts = readJSON(DRAFTS_KEY, {}) || {};
+    state.cloud = { ...state.cloud, ...(readJSON(CLOUD_KEY, {}) || {}) };
     if (state.snapshot) {
       try {
         state.snapshot = normalizeSnapshot(state.snapshot);
@@ -248,6 +254,175 @@
       .filter((entry) => entry.text);
   }
 
+  /* ---------- cloud (private GitHub data repo) ---------- */
+
+  function cloudReady() {
+    return Boolean(state.cloud.repo && state.cloud.token);
+  }
+
+  function saveCloud(patch) {
+    state.cloud = { ...state.cloud, ...patch };
+    writeJSON(CLOUD_KEY, state.cloud);
+    renderChrome();
+  }
+
+  function b64EncodeUtf8(text) {
+    const bytes = new TextEncoder().encode(text);
+    let binary = '';
+    const chunk = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunk) {
+      binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+    }
+    return btoa(binary);
+  }
+
+  function b64DecodeUtf8(value) {
+    const binary = atob(String(value).replace(/\s/g, ''));
+    const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
+    return new TextDecoder().decode(bytes);
+  }
+
+  async function githubRequest(path, options = {}) {
+    if (!cloudReady()) throw new Error('Cloud non configuré.');
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 20000);
+    let response;
+    try {
+      response = await fetch(`https://api.github.com/repos/${state.cloud.repo}${path}`, {
+        ...options,
+        cache: 'no-store',
+        signal: controller.signal,
+        headers: {
+          Accept: 'application/vnd.github+json',
+          Authorization: `Bearer ${state.cloud.token}`,
+          ...(options.headers || {}),
+        },
+      });
+    } catch (error) {
+      if (error?.name === 'AbortError') throw new Error('GitHub ne répond pas (délai dépassé).');
+      throw new Error('Impossible de joindre GitHub. Vérifie la connexion.');
+    } finally {
+      clearTimeout(timer);
+    }
+    if (!response.ok) {
+      let message = `GitHub ${response.status}`;
+      try {
+        const data = await response.json();
+        if (data?.message) message = data.message;
+      } catch {
+        /* keep the status */
+      }
+      const error = new Error(message);
+      error.status = response.status;
+      throw error;
+    }
+    return response.json();
+  }
+
+  async function getCloudFile(path) {
+    try {
+      return await githubRequest(`/contents/${path}?ref=main`);
+    } catch (error) {
+      if (error.status === 404) return null;
+      throw error;
+    }
+  }
+
+  async function putCloudFile(path, text, message) {
+    const existing = await getCloudFile(path);
+    const body = { message, content: b64EncodeUtf8(text), branch: 'main' };
+    if (existing?.sha) body.sha = existing.sha;
+    return githubRequest(`/contents/${path}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  }
+
+  async function pullSnapshot({ silent = false } = {}) {
+    const file = await getCloudFile('snapshot.json');
+    if (!file) throw new Error("Aucun instantané dans le dépôt. Lance Partir sur le PC.");
+    const raw = JSON.parse(b64DecodeUtf8(file.content));
+    const snapshot = normalizeSnapshot(raw);
+    const localTime = Date.parse(state.snapshot?.generatedAt || 0) || 0;
+    const remoteTime = Date.parse(snapshot.generatedAt || 0) || 0;
+    if (state.snapshot && remoteTime < localTime) {
+      saveCloud({ lastPull: Date.now() });
+      if (!silent) toast("L'instantané local est déjà plus récent.");
+      return snapshot;
+    }
+    const same = state.snapshot && state.snapshot.generatedAt === snapshot.generatedAt;
+    if (!same) applySnapshot(snapshot, { confirmReplace: false });
+    saveCloud({ lastPull: Date.now() });
+    if (!silent) toast(same ? 'Déjà à jour.' : 'Instantané récupéré.');
+    return snapshot;
+  }
+
+  function buildPromptsPayload() {
+    const entries = draftEntries();
+    return {
+      app: 'openchamber-voyage',
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      snapshotGeneratedAt: state.snapshot?.generatedAt || null,
+      prompts: entries.map(({ session, text }) => ({
+        sessionId: session.id,
+        title: session.title,
+        directory: session.directory,
+        agent: session.agent || null,
+        model: session.model || null,
+        text,
+      })),
+    };
+  }
+
+  async function pushPrompts({ silent = false } = {}) {
+    const payload = buildPromptsPayload();
+    if (!payload.prompts.length) throw new Error('Aucun prompt à publier.');
+    await putCloudFile(
+      'prompts.json',
+      JSON.stringify(payload, null, 2),
+      `Voyage: ${payload.prompts.length} prompt(s), ${new Date().toISOString()}`
+    );
+    saveCloud({ lastPush: Date.now() });
+    if (!silent) toast('Prompts publiés. Lance Rentrer sur le PC.');
+  }
+
+  function cloudStatusText() {
+    if (!cloudReady()) return "Cloud non configuré. Colle un jeton GitHub pour supprimer l'étape fichier.";
+    const pull = state.cloud.lastPull
+      ? `dernière récupération ${new Date(state.cloud.lastPull).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })}`
+      : 'jamais récupéré';
+    const push = state.cloud.lastPush
+      ? `dernière publication ${new Date(state.cloud.lastPush).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })}`
+      : 'rien publié';
+    return `${pull} · ${push}`;
+  }
+
+  function openCloudSheet() {
+    const c = state.cloud;
+    openSheet(
+      'Synchronisation cloud',
+      `<p>Le PC dépose l'instantané dans un dépôt GitHub privé, et l'iPad le récupère tout seul. Tes prompts repartent par le même chemin. Plus de fichier à déplacer.</p>
+       <div class="cloud-form">
+         <label>Dépôt privé
+           <input id="cloudRepo" value="${escapeHtml(c.repo)}" autocomplete="off" autocapitalize="off" spellcheck="false">
+         </label>
+         <label>Jeton GitHub (fine-grained)
+           <input id="cloudToken" type="password" value="" placeholder="${c.token ? 'Jeton enregistré — colle un nouveau jeton pour le remplacer' : 'github_pat_…'}" autocomplete="off" autocapitalize="off" spellcheck="false">
+         </label>
+       </div>
+       <div class="sheet-actions">
+         <button class="btn small" type="button" data-action="cloud-save">Enregistrer</button>
+         <button class="btn small" type="button" data-action="cloud-pull">Récupérer l'instantané</button>
+         <button class="btn small" type="button" data-action="cloud-push">Publier mes prompts</button>
+         <button class="btn ghost small" type="button" data-action="cloud-clear">Oublier le jeton</button>
+       </div>
+       <p class="cloud-status">${escapeHtml(cloudStatusText())}</p>
+       <p class="note">Créer le jeton : <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">GitHub → Fine-grained tokens</a>. Choisis le dépôt <code>${escapeHtml(c.repo)}</code>, permission <strong>Contents : Read and write</strong>, puis colle-le ici. Il ne donne accès qu'à ce dépôt privé.</p>`
+    );
+  }
+
   /* ---------- rendering ---------- */
 
   function render() {
@@ -276,6 +451,15 @@
     const online = navigator.onLine;
     els.netStatus.textContent = online ? 'en ligne' : 'hors-ligne prêt';
     els.netStatus.dataset.tone = online ? 'ok' : 'muted';
+
+    if (els.cloudBtn) {
+      els.cloudBtn.dataset.on = cloudReady() ? (state.cloud.lastPull ? 'true' : 'pending') : 'false';
+      els.cloudBtn.title = cloudReady()
+        ? state.cloud.lastPull
+          ? 'Cloud synchronisé'
+          : 'Cloud configuré, jamais synchronisé'
+        : 'Configurer le cloud';
+    }
   }
 
   function renderSessionList() {
@@ -386,11 +570,13 @@
       els.promptList.appendChild(empty);
       els.copyAllBtn.disabled = true;
       els.exportBtn.disabled = true;
+      els.publishBtn.disabled = true;
       return;
     }
 
     els.copyAllBtn.disabled = false;
     els.exportBtn.disabled = false;
+    els.publishBtn.disabled = false;
 
     for (const { session, text } of entries) {
       const card = document.createElement('article');
@@ -494,7 +680,8 @@
       return false;
     }
     state.snapshot = snapshot;
-    state.selectedId = snapshot.sessions[0].id;
+    const previous = state.selectedId;
+    state.selectedId = snapshot.sessions.some((s) => s.id === previous) ? previous : snapshot.sessions[0].id;
     state.view = 'chat';
     writeJSON(SNAPSHOT_KEY, snapshot);
     els.app.classList.add('show-reader');
@@ -530,20 +717,7 @@
       toast('Aucun prompt à exporter.');
       return;
     }
-    const payload = {
-      app: 'openchamber-voyage',
-      version: 1,
-      exportedAt: new Date().toISOString(),
-      snapshotGeneratedAt: state.snapshot?.generatedAt || null,
-      prompts: entries.map(({ session, text }) => ({
-        sessionId: session.id,
-        title: session.title,
-        directory: session.directory,
-        agent: session.agent || null,
-        model: session.model || null,
-        text,
-      })),
-    };
+    const payload = buildPromptsPayload();
     const date = new Date().toISOString().slice(0, 10);
     const name = `prompts-voyage-${date}.json`;
     const json = JSON.stringify(payload, null, 2);
@@ -580,21 +754,21 @@
     <h3>1 · Sur le PC, avant de partir</h3>
     <ol>
       <li>Double-clique sur <code>Partir</code> (raccourci sur le Bureau).</li>
-      <li>Il dépose <code>snapshot.json</code> dans <code>OneDrive/Voyage</code>.</li>
-      <li>Laisse OneDrive finir la synchronisation, puis éteins le PC.</li>
+      <li>Il dépose l'instantané dans ton dépôt GitHub privé et dans <code>OneDrive/Voyage</code>.</li>
+      <li>Tu peux éteindre le PC.</li>
     </ol>
     <h3>2 · Sur l'iPad</h3>
     <ol>
-      <li>Ouvre cette page et touche <strong>Importer</strong>.</li>
-      <li>Choisis <code>snapshot.json</code> dans OneDrive.</li>
+      <li>Ouvre <strong>Voyage</strong> : si le cloud est configuré, l'instantané se récupère tout seul.</li>
+      <li>Sinon, touche <strong>Importer</strong> et choisis <code>snapshot.json</code>.</li>
       <li>Lis les discussions et écris tes prompts. Tout est gardé sur l'iPad, même hors-ligne.</li>
     </ol>
     <h3>3 · Au retour</h3>
     <ol>
-      <li>Dans <strong>Mes prompts</strong>, touche <strong>Exporter</strong>.</li>
-      <li>Enregistre <code>prompts-voyage-…json</code> dans OneDrive.</li>
-      <li>Sur le PC, lance <code>Rentrer</code> pour les envoyer dans les bonnes discussions.</li>
+      <li>Dans <strong>Mes prompts</strong>, touche <strong>Publier</strong> (cloud) — ou <strong>Exporter</strong> pour la version fichier.</li>
+      <li>Sur le PC, lance <code>Rentrer</code> : chaque prompt part dans sa discussion.</li>
     </ol>
+    <p class="note">Pour activer le cloud : touche l'icône nuage en haut, colle un jeton GitHub fine-grained limité au dépôt <code>voyage-data</code> (permission <strong>Contents : Read and write</strong>). Il ne donne accès qu'à ce dépôt privé.</p>
     <p class="note">Astuce : ajoute cette page à l'écran d'accueil (Safari → Partager → Sur l'écran d'accueil). Elle s'ouvrira comme une app et restera disponible hors-ligne.</p>
     <div class="sheet-actions">
       <button class="btn ghost small" type="button" data-action="clear-snapshot">Effacer l'instantané</button>
@@ -638,6 +812,35 @@
     if (action === 'copy-export') {
       if (state.pendingExport) copyText(state.pendingExport.json);
     }
+    if (action === 'cloud-save') {
+      const repo = (document.getElementById('cloudRepo')?.value || '').trim();
+      const entered = (document.getElementById('cloudToken')?.value || '').trim();
+      const token = entered || state.cloud.token;
+      if (!repo || !token) {
+        toast('Renseigne le dépôt et le jeton.');
+        return;
+      }
+      saveCloud({ repo, token });
+      toast('Cloud enregistré. Récupération…');
+      pullSnapshot({ silent: false })
+        .then(() => closeSheet())
+        .catch((error) => toast(error.message));
+    }
+    if (action === 'cloud-pull') {
+      pullSnapshot({ silent: false })
+        .then(() => closeSheet())
+        .catch((error) => toast(error.message));
+    }
+    if (action === 'cloud-push') {
+      pushPrompts({ silent: false })
+        .then(() => closeSheet())
+        .catch((error) => toast(error.message));
+    }
+    if (action === 'cloud-clear') {
+      saveCloud({ token: '', lastPull: 0, lastPush: 0 });
+      openCloudSheet();
+      toast('Jeton oublié.');
+    }
     if (action === 'clear-snapshot') {
       if (!confirm('Effacer l’instantané et les prompts ?')) return;
       localStorage.removeItem(SNAPSHOT_KEY);
@@ -665,6 +868,14 @@
   els.importBtn.addEventListener('click', () => els.fileInput.click());
   els.emptyImport.addEventListener('click', () => els.fileInput.click());
   els.fileInput.addEventListener('change', (event) => importFile(event.target.files?.[0]));
+  els.cloudBtn.addEventListener('click', openCloudSheet);
+  els.publishBtn.addEventListener('click', () => {
+    if (!cloudReady()) {
+      openCloudSheet();
+      return;
+    }
+    pushPrompts({ silent: false }).catch((error) => toast(error.message));
+  });
 
   els.search.addEventListener('input', (event) => {
     state.filter = event.target.value;
@@ -750,6 +961,12 @@
         toast(`Instantané chargé : ${snapshot.sessions.length} discussions.`);
       })
       .catch((error) => toast(`Chargement impossible : ${error.message}`));
+  }
+
+  if (cloudReady() && navigator.onLine) {
+    pullSnapshot({ silent: true }).catch(() => {
+      /* offline or GitHub unreachable: keep the local snapshot */
+    });
   }
 
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {

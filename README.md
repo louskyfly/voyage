@@ -2,11 +2,13 @@
 
 Lis tes discussions OpenChamber **hors-ligne** sur iPad, et prépare les prompts à envoyer en rentrant.
 
-## Le principe
+## Le principe (cloud)
 
-1. **Sur le PC, avant de partir** : lance `Partir` (dans `tools/`). Il interroge OpenChamber en local et écrit `snapshot.json` dans `OneDrive/Voyage`.
-2. **Sur l'iPad** : ouvre l'application, touche **Importer**, choisis `snapshot.json`. Tu peux lire les dernières discussions et écrire un prompt par discussion. Tout est stocké sur l'iPad ; le PC peut être éteint.
-3. **Au retour** : dans **Mes prompts**, touche **Exporter** (ou **Partager…**), enregistre `prompts-voyage-….json` dans `OneDrive/Voyage`. Sur le PC, lance `Rentrer` : chaque prompt est mis en file d'attente dans la bonne discussion.
+1. **Sur le PC, avant de partir** : lance `Partir`. Il dépose l'instantané dans un dépôt GitHub **privé** (`louskyfly/voyage-data`).
+2. **Sur l'iPad** : ouvre Voyage. L'instantané se récupère tout seul. Lis, puis écris un prompt par discussion.
+3. **Au retour** : dans **Mes prompts**, touche **Publier**. Sur le PC, lance `Rentrer` : chaque prompt part dans sa discussion.
+
+Aucun fichier à déplacer. Le PC peut être éteint pendant le voyage.
 
 ## Installation sur l'iPad
 
@@ -14,25 +16,41 @@ Lis tes discussions OpenChamber **hors-ligne** sur iPad, et prépare les prompts
 2. Partager → **Sur l'écran d'accueil**.
 3. Ouvre l'icône **Voyage** une première fois avec internet pour que le cache hors-ligne se remplisse.
 
+## Activer le cloud (une seule fois)
+
+1. Sur le PC, le dépôt privé `louskyfly/voyage-data` existe déjà et `Partir` y pousse l'instantané.
+2. Sur l'iPad, touche l'icône **nuage** dans Voyage.
+3. Crée un jeton GitHub **fine-grained** : <https://github.com/settings/personal-access-tokens/new>
+   - Repository access : **Only select repositories** → `voyage-data`
+   - Permissions → Repository permissions → **Contents : Read and write**
+4. Colle le jeton dans l'app, puis **Enregistrer**. Le jeton reste sur l'iPad, limité à ce dépôt privé.
+
+## Sans cloud (fichier)
+
+L'app garde le mode fichier en secours :
+
+1. `Partir` écrit aussi `snapshot.json` dans `OneDrive/Voyage`.
+2. Sur l'iPad : **Importer** → choisis `snapshot.json`.
+3. Au retour : **Exporter** → enregistre `prompts-voyage-….json` dans `OneDrive/Voyage`.
+4. Sur le PC : `Rentrer`.
+
 ## Fichiers PC
 
-- `tools/Partir.cmd` : crée l'instantané des discussions récentes.
-- `tools/Rentrer.cmd` : lit le dernier `prompts-voyage-*.json` et met les prompts en file d'attente via l'API locale d'OpenChamber.
+- `tools/Partir.cmd` : crée l'instantané et le pousse dans le dépôt privé.
+- `tools/Rentrer.cmd` : récupère `prompts.json` du dépôt (ou le fichier OneDrive) et met les prompts en file d'attente via l'API locale d'OpenChamber.
 - `tools/voyage-partir.ps1` et `tools/voyage-rentrer.ps1` : les scripts eux-mêmes.
 
 Options utiles :
 
 ```powershell
-# Plus de discussions / plus de messages
 .\tools\voyage-partir.ps1 -Limit 20 -MessagesPerSession 120
-
-# Vérifier ce que Rentrer ferait, sans rien envoyer
-.\tools\voyage-rentrer.ps1 -DryRun
+.\tools\voyage-partir.ps1 -NoCloud          # fichier OneDrive seulement
+.\tools\voyage-rentrer.ps1 -DryRun          # vérifier sans rien envoyer
 ```
 
 ## Vie privée
 
-L'application est un simple site statique : elle n'envoie rien sur Internet. Les conversations importées et les prompts restent dans le stockage local du navigateur de l'iPad. Aucune donnée n'est publiée dans ce dépôt.
+L'application est un site statique : elle n'envoie rien d'autre que les appels GitHub nécessaires. Les conversations sont stockées dans le dépôt **privé** `voyage-data` et dans le stockage local de l'iPad. Le dépôt public `voyage` ne contient que le code.
 
 ## Développement
 
@@ -43,11 +61,5 @@ python -m http.server 8768
 ```
 
 Puis ouvrir `http://127.0.0.1:8768/`.
-
-Pour tester avec un instantané sans passer par le sélecteur de fichiers :
-
-```
-http://127.0.0.1:8768/?load=./snapshot.json
-```
 
 Après une modification des fichiers, incrémenter `CACHE` dans `sw.js` pour forcer la mise à jour du cache hors-ligne.

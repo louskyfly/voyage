@@ -37,6 +37,10 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0 4-4m-4 4-4-4"/><path d="M4 17v3h16v-3"/></svg>
           Importer
         </button>
+        <button class="btn ghost icon cloudbtn" id="cloudBtn" type="button" aria-label="Synchronisation cloud" data-on="false">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M7 18h9a4 4 0 0 0 .6-7.95A6 6 0 0 0 5.3 9.2 4.5 4.5 0 0 0 7 18Z"/></svg>
+          <span class="cloud-dot" aria-hidden="true"></span>
+        </button>
         <button class="btn ghost icon" id="topHelpBtn" type="button" aria-label="Comment ça marche">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.6 9.2a2.5 2.5 0 1 1 3.8 2.1c-.9.5-1.4 1.1-1.4 2"/><path d="M12 17h.01"/></svg>
         </button>
@@ -111,9 +115,13 @@
             </div>
             <div class="prompts-actions">
               <button class="btn ghost" id="copyAllBtn" type="button">Tout copier</button>
-              <button class="btn" id="exportBtn" type="button">
+              <button class="btn ghost" id="exportBtn" type="button">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21V9m0 0 4 4m-4-4-4 4"/><path d="M4 7V4h16v3"/></svg>
                 Exporter
+              </button>
+              <button class="btn" id="publishBtn" type="button">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20V8m0 0 4 4m-4-4-4 4"/><path d="M5 4h14"/></svg>
+                Publier
               </button>
             </div>
           </div>

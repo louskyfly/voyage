@@ -2,3 +2,5 @@ snapshot.json
 prompts-voyage-*.json
 tools/sent/
 *.log
+.token
+dev-token.html
