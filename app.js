@@ -694,9 +694,11 @@
     const wasAtBottom = els.messages.scrollHeight - els.messages.scrollTop - els.messages.clientHeight < 60;
     const draftFocused = document.activeElement === els.draft;
     state.selectedId = snapshot.sessions.some((s) => s.id === previous) ? previous : snapshot.sessions[0].id;
-    if (!keepView) state.view = 'chat';
+    if (!keepView) {
+      state.view = 'chat';
+      els.app.classList.add('show-reader');
+    }
     writeJSON(SNAPSHOT_KEY, snapshot);
-    els.app.classList.add('show-reader');
     render();
     if (!(previous === state.selectedId && draftFocused)) {
       els.draft.value = state.drafts[state.selectedId] || '';
