@@ -782,7 +782,7 @@
     <h3>3 · Au retour</h3>
     <ol>
       <li>Dans <strong>Mes prompts</strong>, touche <strong>Publier</strong>.</li>
-      <li>Sur le PC, lance <code>Rentrer</code> : chaque prompt part dans sa discussion.</li>
+      <li>Le PC récupère tout seul les prompts (toutes les 2 minutes) et les met en file d'attente. <code>Rentrer</code> reste là pour forcer.</li>
     </ol>
     <p class="note">Pour activer le cloud : touche l'icône nuage en haut, colle un jeton GitHub fine-grained limité au dépôt <code>voyage-data</code> (permission <strong>Contents : Read and write</strong>). Il ne donne accès qu'à ce dépôt privé.</p>
     <p class="note">Astuce : ajoute cette page à l'écran d'accueil (Safari → Partager → Sur l'écran d'accueil). Elle s'ouvrira comme une app et restera disponible hors-ligne.</p>

@@ -6,7 +6,7 @@ Lis tes discussions OpenChamber **hors-ligne** sur iPad, et prépare les prompts
 
 1. **Sur le PC** : une synchronisation automatique met à jour l'instantané dans un dépôt GitHub **privé** (`louskyfly/voyage-data`) toutes les 2 minutes, tant que le PC est allumé.
 2. **Sur l'iPad** : ouvre Voyage. L'instantané se récupère tout seul, puis se rafraîchit régulièrement. Lis, puis écris un prompt par discussion.
-3. **Au retour** : dans **Mes prompts**, touche **Publier**. Sur le PC, lance `Rentrer` : chaque prompt part dans sa discussion.
+3. **Au retour** : dans **Mes prompts**, touche **Publier**. Le PC récupère les prompts tout seul (toutes les 2 minutes) et les met en file d'attente. `Rentrer` reste disponible pour forcer.
 
 Aucun fichier à déplacer, et rien à lancer avant de partir. Le PC peut être éteint pendant le voyage.
 
@@ -44,6 +44,10 @@ La tâche Windows **Voyage Sync** lance `tools/voyage-sync.ps1` toutes les 2 min
 - si OpenChamber est fermé ou le PC éteint, elle ne fait rien.
 
 Sur l'iPad, l'app récupère l'instantané à l'ouverture, au retour au premier plan, et toutes les minutes. `Partir` reste disponible pour forcer une mise à jour immédiate.
+
+La tâche Windows **Voyage Pull** fait l'inverse toutes les 2 minutes : elle récupère `prompts.json` du dépôt privé et met les prompts en file d'attente dans OpenChamber. `Rentrer` reste disponible pour forcer.
+
+Les deux tâches tournent tant que la session Windows est ouverte ; elles ne font rien si OpenChamber est fermé ou le PC éteint.
 
 ## Fichiers PC
 

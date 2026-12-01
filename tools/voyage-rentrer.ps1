@@ -1,7 +1,8 @@
 param(
   [string]$InDir = "",
   [switch]$DryRun,
-  [switch]$NoCloud
+  [switch]$NoCloud,
+  [switch]$CloudOnly
 )
 
 $ErrorActionPreference = "Stop"
@@ -59,6 +60,11 @@ if (-not $NoCloud) {
   }
 }
 
+if (-not $payload -and $CloudOnly) {
+  Write-Host "Aucun prompt cloud en attente."
+  exit 0
+}
+
 if (-not $payload) {
   $file = Get-ChildItem -Path $InDir -Filter "prompts-voyage-*.json" -File -ErrorAction SilentlyContinue |
     Sort-Object LastWriteTime -Descending |
@@ -83,6 +89,16 @@ $port = Get-OpenChamberPort
 $base = "http://127.0.0.1:$port"
 $queued = 0
 $failed = 0
+
+if (-not $DryRun) {
+  try {
+    $probe = Invoke-WebRequest -Uri "$base/api/session?limit=1" -UseBasicParsing -TimeoutSec 3
+    if ($probe.StatusCode -ne 200) { exit 0 }
+  } catch {
+    Write-Host "OpenChamber ne repond pas : prompts conserves pour plus tard."
+    exit 0
+  }
+}
 
 Write-Host "Source : $source ($($prompts.Count) prompt(s))"
 
