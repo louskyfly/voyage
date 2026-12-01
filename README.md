@@ -10,7 +10,7 @@ Lis tes discussions OpenChamber **hors-ligne** sur iPad, et prépare les prompts
 
 ## Installation sur l'iPad
 
-1. Ouvre l'URL GitHub Pages dans Safari.
+1. Ouvre <https://louskyfly.github.io/voyage/> dans Safari.
 2. Partager → **Sur l'écran d'accueil**.
 3. Ouvre l'icône **Voyage** une première fois avec internet pour que le cache hors-ligne se remplisse.
 

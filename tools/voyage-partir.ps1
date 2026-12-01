@@ -38,7 +38,15 @@ $base = "http://127.0.0.1:$port"
 
 Write-Host "Lecture des discussions recentes..."
 
-$all = (Get-JsonUtf8 "$base/api/session?limit=40").data
+$all = $null
+try {
+  $all = (Get-JsonUtf8 "$base/api/session?limit=40").data
+} catch {
+  Write-Host ""
+  Write-Host "OpenChamber ne repond pas sur le port $port." -ForegroundColor Red
+  Write-Host "Ouvre OpenChamber sur le PC, puis relance Partir."
+  exit 1
+}
 $sessions = $all |
   Where-Object { -not $_.parentID -and $_.title } |
   Sort-Object { [double]$_.time.updated } -Descending |
