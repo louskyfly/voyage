@@ -4,11 +4,11 @@ Lis tes discussions OpenChamber **hors-ligne** sur iPad, et prépare les prompts
 
 ## Le principe (cloud)
 
-1. **Sur le PC, avant de partir** : lance `Partir`. Il dépose l'instantané dans un dépôt GitHub **privé** (`louskyfly/voyage-data`).
-2. **Sur l'iPad** : ouvre Voyage. L'instantané se récupère tout seul. Lis, puis écris un prompt par discussion.
+1. **Sur le PC** : une synchronisation automatique met à jour l'instantané dans un dépôt GitHub **privé** (`louskyfly/voyage-data`) toutes les 2 minutes, tant que le PC est allumé.
+2. **Sur l'iPad** : ouvre Voyage. L'instantané se récupère tout seul, puis se rafraîchit régulièrement. Lis, puis écris un prompt par discussion.
 3. **Au retour** : dans **Mes prompts**, touche **Publier**. Sur le PC, lance `Rentrer` : chaque prompt part dans sa discussion.
 
-Aucun fichier à déplacer. Le PC peut être éteint pendant le voyage.
+Aucun fichier à déplacer, et rien à lancer avant de partir. Le PC peut être éteint pendant le voyage.
 
 ## Installation sur l'iPad
 
@@ -34,11 +34,22 @@ L'app garde le mode fichier en secours :
 3. Au retour : **Exporter** → enregistre `prompts-voyage-….json` dans `OneDrive/Voyage`.
 4. Sur le PC : `Rentrer`.
 
+## Synchronisation automatique
+
+La tâche Windows **Voyage Sync** lance `tools/voyage-sync.ps1` toutes les 2 minutes tant que la session Windows est ouverte :
+
+- elle vérifie qu'OpenChamber répond ;
+- elle reconstruit l'instantané ;
+- elle ne pousse dans le dépôt privé que si le contenu a changé (pas de commit inutile) ;
+- si OpenChamber est fermé ou le PC éteint, elle ne fait rien.
+
+Sur l'iPad, l'app récupère l'instantané à l'ouverture, au retour au premier plan, et toutes les minutes. `Partir` reste disponible pour forcer une mise à jour immédiate.
+
 ## Fichiers PC
 
-- `tools/Partir.cmd` : crée l'instantané et le pousse dans le dépôt privé.
+- `tools/Partir.cmd` : force une mise à jour immédiate de l'instantané.
 - `tools/Rentrer.cmd` : récupère `prompts.json` du dépôt (ou le fichier OneDrive) et met les prompts en file d'attente via l'API locale d'OpenChamber.
-- `tools/voyage-partir.ps1` et `tools/voyage-rentrer.ps1` : les scripts eux-mêmes.
+- `tools/voyage-partir.ps1`, `tools/voyage-rentrer.ps1` et `tools/voyage-sync.ps1` : les scripts.
 
 Options utiles :
 

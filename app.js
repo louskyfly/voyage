@@ -352,10 +352,19 @@
       return snapshot;
     }
     const same = state.snapshot && state.snapshot.generatedAt === snapshot.generatedAt;
-    if (!same) applySnapshot(snapshot, { confirmReplace: false });
+    if (!same) applySnapshot(snapshot, { confirmReplace: false, keepView: true });
     saveCloud({ lastPull: Date.now() });
     if (!silent) toast(same ? 'Déjà à jour.' : 'Instantané récupéré.');
     return snapshot;
+  }
+
+  async function refreshCloudSilently() {
+    if (!cloudReady() || !navigator.onLine || document.visibilityState !== 'visible') return;
+    try {
+      await pullSnapshot({ silent: true });
+    } catch {
+      /* offline or GitHub unreachable: keep what we have */
+    }
   }
 
   function buildPromptsPayload() {
@@ -675,20 +684,28 @@
 
   /* ---------- import / export ---------- */
 
-  function applySnapshot(snapshot, { confirmReplace = true } = {}) {
+  function applySnapshot(snapshot, { confirmReplace = true, keepView = false } = {}) {
     if (confirmReplace && state.snapshot && !confirm('Remplacer l’instantané actuel ? Tes prompts restent enregistrés.')) {
       return false;
     }
     state.snapshot = snapshot;
     const previous = state.selectedId;
+    const previousScroll = els.messages.scrollTop;
+    const wasAtBottom = els.messages.scrollHeight - els.messages.scrollTop - els.messages.clientHeight < 60;
+    const draftFocused = document.activeElement === els.draft;
     state.selectedId = snapshot.sessions.some((s) => s.id === previous) ? previous : snapshot.sessions[0].id;
-    state.view = 'chat';
+    if (!keepView) state.view = 'chat';
     writeJSON(SNAPSHOT_KEY, snapshot);
     els.app.classList.add('show-reader');
     render();
+    if (!(previous === state.selectedId && draftFocused)) {
+      els.draft.value = state.drafts[state.selectedId] || '';
+    }
     renderChat();
-    els.draft.value = state.drafts[state.selectedId] || '';
-    setDraftState('—');
+    if (previous === state.selectedId && !wasAtBottom) {
+      els.messages.scrollTop = previousScroll;
+    }
+    if (!draftFocused) setDraftState('—');
     return true;
   }
 
@@ -751,21 +768,20 @@
   /* ---------- sheet ---------- */
 
   const HELP_HTML = `
-    <h3>1 · Sur le PC, avant de partir</h3>
+    <h3>1 · Sur le PC</h3>
+    <p>La synchronisation automatique met à jour l'instantané tout seul, toutes les 2 minutes, tant que le PC est allumé. Tu n'as rien à faire.</p>
     <ol>
-      <li>Double-clique sur <code>Partir</code> (raccourci sur le Bureau).</li>
-      <li>Il dépose l'instantané dans ton dépôt GitHub privé et dans <code>OneDrive/Voyage</code>.</li>
-      <li>Tu peux éteindre le PC.</li>
+      <li>Le bouton <code>Partir</code> reste là pour forcer une mise à jour immédiate.</li>
+      <li>Tu peux éteindre le PC quand tu pars.</li>
     </ol>
     <h3>2 · Sur l'iPad</h3>
     <ol>
-      <li>Ouvre <strong>Voyage</strong> : si le cloud est configuré, l'instantané se récupère tout seul.</li>
-      <li>Sinon, touche <strong>Importer</strong> et choisis <code>snapshot.json</code>.</li>
+      <li>Ouvre <strong>Voyage</strong> : l'instantané se récupère tout seul, et se rafraîchit régulièrement.</li>
       <li>Lis les discussions et écris tes prompts. Tout est gardé sur l'iPad, même hors-ligne.</li>
     </ol>
     <h3>3 · Au retour</h3>
     <ol>
-      <li>Dans <strong>Mes prompts</strong>, touche <strong>Publier</strong> (cloud) — ou <strong>Exporter</strong> pour la version fichier.</li>
+      <li>Dans <strong>Mes prompts</strong>, touche <strong>Publier</strong>.</li>
       <li>Sur le PC, lance <code>Rentrer</code> : chaque prompt part dans sa discussion.</li>
     </ol>
     <p class="note">Pour activer le cloud : touche l'icône nuage en haut, colle un jeton GitHub fine-grained limité au dépôt <code>voyage-data</code> (permission <strong>Contents : Read and write</strong>). Il ne donne accès qu'à ce dépôt privé.</p>
@@ -932,9 +948,11 @@
   window.addEventListener('online', renderChrome);
   window.addEventListener('offline', renderChrome);
   window.addEventListener('beforeunload', flushDraft);
+  window.addEventListener('focus', refreshCloudSilently);
 
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') flushDraft();
+    else refreshCloudSilently();
   });
 
   /* ---------- start ---------- */
@@ -968,6 +986,7 @@
       /* offline or GitHub unreachable: keep the local snapshot */
     });
   }
+  setInterval(refreshCloudSilently, 60000);
 
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     window.addEventListener('load', () => {
